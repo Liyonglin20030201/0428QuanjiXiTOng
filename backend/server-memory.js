@@ -347,6 +347,9 @@ app.put('/api/matches/:id', authMiddleware, (req, res) => {
   
   const { date, eventName, venue, weightClass, boxer1, boxer2, result, method, round, time, description, status } = req.body;
   
+  const oldResult = matches[matchIndex].result;
+  const oldStatus = matches[matchIndex].status;
+  
   if (date) matches[matchIndex].date = new Date(date);
   if (eventName) matches[matchIndex].eventName = eventName;
   if (venue !== undefined) matches[matchIndex].venue = venue;
@@ -359,6 +362,39 @@ app.put('/api/matches/:id', authMiddleware, (req, res) => {
   if (time !== undefined) matches[matchIndex].time = time;
   if (description !== undefined) matches[matchIndex].description = description;
   if (status) matches[matchIndex].status = status;
+  
+  const isStatusChangedToCompleted = oldStatus !== 'completed' && status === 'completed';
+  const isResultChangedFromPending = oldResult === 'pending' && result && result !== 'pending';
+  
+  if ((isStatusChangedToCompleted || isResultChangedFromPending) && result && result !== 'pending') {
+    const b1Index = boxers.findIndex(b => b._id === matches[matchIndex].boxer1);
+    const b2Index = boxers.findIndex(b => b._id === matches[matchIndex].boxer2);
+    
+    if (b1Index !== -1 && b2Index !== -1) {
+      const pointsChange = 25;
+      
+      if (result === 'boxer1_win') {
+        boxers[b1Index].record.wins += 1;
+        boxers[b1Index].points += pointsChange;
+        if (method === 'KO' || method === 'TKO') {
+          boxers[b1Index].record.kos += 1;
+        }
+        boxers[b2Index].record.losses += 1;
+        boxers[b2Index].points = Math.max(0, boxers[b2Index].points - pointsChange);
+      } else if (result === 'boxer2_win') {
+        boxers[b2Index].record.wins += 1;
+        boxers[b2Index].points += pointsChange;
+        if (method === 'KO' || method === 'TKO') {
+          boxers[b2Index].record.kos += 1;
+        }
+        boxers[b1Index].record.losses += 1;
+        boxers[b1Index].points = Math.max(0, boxers[b1Index].points - pointsChange);
+      } else if (result === 'draw') {
+        boxers[b1Index].record.draws += 1;
+        boxers[b2Index].record.draws += 1;
+      }
+    }
+  }
   
   const b1 = boxers.find(b => b._id === matches[matchIndex].boxer1);
   const b2 = boxers.find(b => b._id === matches[matchIndex].boxer2);

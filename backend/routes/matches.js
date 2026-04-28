@@ -137,6 +137,7 @@ router.put(
       }
       
       const oldResult = match.result;
+      const oldStatus = match.status;
       
       match = await Match.findByIdAndUpdate(
         req.params.id,
@@ -144,7 +145,10 @@ router.put(
         { new: true }
       );
       
-      if (oldResult === 'pending' && result && result !== 'pending') {
+      const isStatusChangedToCompleted = oldStatus !== 'completed' && status === 'completed';
+      const isResultChangedFromPending = oldResult === 'pending' && result && result !== 'pending';
+      
+      if ((isStatusChangedToCompleted || isResultChangedFromPending) && result && result !== 'pending') {
         const boxer1Obj = await Boxer.findById(match.boxer1);
         const boxer2Obj = await Boxer.findById(match.boxer2);
         
