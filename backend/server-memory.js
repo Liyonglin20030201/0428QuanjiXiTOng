@@ -523,6 +523,60 @@ app.get('/api/rankings/weightclasses', (req, res) => {
   res.json(weightClasses);
 });
 
+app.get('/api/rankings/boxer/:id/recent-matches', (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const boxer = boxers.find(b => b._id === id);
+    if (!boxer) {
+      return res.status(404).json({ msg: '拳手不存在' });
+    }
+    
+    const boxerMatches = matches.filter(m => 
+      (m.boxer1 === id || m.boxer2 === id) && m.status === 'completed'
+    );
+    
+    boxerMatches.sort((a, b) => new Date(b.date) - new Date(a.date));
+    
+    const recentMatches = boxerMatches.slice(0, 5);
+    
+    const result = recentMatches.map(match => {
+      const isBoxer1 = match.boxer1 === id;
+      const opponentId = isBoxer1 ? match.boxer2 : match.boxer1;
+      const opponent = boxers.find(b => b._id === opponentId);
+      
+      let result = null;
+      let isWin = false;
+      
+      if (match.result === 'draw') {
+        result = 'draw';
+      } else if (match.result === 'boxer1_win') {
+        result = isBoxer1 ? 'win' : 'loss';
+        isWin = isBoxer1;
+      } else if (match.result === 'boxer2_win') {
+        result = isBoxer1 ? 'loss' : 'win';
+        isWin = !isBoxer1;
+      }
+      
+      return {
+        _id: match._id,
+        date: match.date,
+        eventName: match.eventName,
+        opponent: opponent ? { _id: opponent._id, name: opponent.name } : { _id: opponentId, name: 'TBA' },
+        result,
+        isWin,
+        method: match.method,
+        round: match.round
+      };
+    });
+    
+    res.json(result);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
 app.get('/api/news', (req, res) => {
   try {
     const { category, isPublished, limit = 10, page = 1 } = req.query;
@@ -768,10 +822,12 @@ app.get('/api/votes/match/:matchId', (req, res) => {
     const drawVotes = matchVotes.filter(v => v.prediction === 'draw').length;
     
     let userVote = null;
+    let userVoteId = null;
     if (userId) {
       const userVoteDoc = matchVotes.find(v => v.user === userId);
       if (userVoteDoc) {
         userVote = userVoteDoc.prediction;
+        userVoteId = userVoteDoc._id;
       }
     }
     
@@ -783,7 +839,8 @@ app.get('/api/votes/match/:matchId', (req, res) => {
       boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
       boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
       drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
-      userVote
+      userVote,
+      userVoteId
     });
   } catch (err) {
     console.error(err.message);
@@ -843,7 +900,66 @@ app.post('/api/votes', authMiddleware, (req, res) => {
       boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
       boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
       drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
-      userVote: prediction
+      userVote: prediction,
+      userVoteId: newVote._id
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.put('/api/votes/:id', authMiddleware, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { prediction } = req.body;
+    const userId = req.user.id;
+    
+    if (!prediction) {
+      return res.status(400).json({ errors: [{ msg: '预测结果不能为空' }] });
+    }
+    
+    if (!['boxer1_win', 'boxer2_win', 'draw'].includes(prediction)) {
+      return res.status(400).json({ errors: [{ msg: '无效的预测结果' }] });
+    }
+    
+    const voteIndex = votes.findIndex(v => v._id === id);
+    if (voteIndex === -1) {
+      return res.status(404).json({ msg: '投票不存在' });
+    }
+    
+    const voteItem = votes[voteIndex];
+    
+    if (voteItem.user !== userId && req.user.role !== 'admin') {
+      return res.status(403).json({ msg: '无权限修改此投票' });
+    }
+    
+    const matchItem = matches.find(m => m._id === voteItem.match);
+    if (matchItem && matchItem.status === 'completed') {
+      return res.status(400).json({ msg: '比赛已结束，无法修改投票' });
+    }
+    
+    voteItem.prediction = prediction;
+    voteItem.updatedAt = new Date();
+    
+    const matchId = voteItem.match;
+    const matchVotes = votes.filter(v => v.match === matchId);
+    const total = matchVotes.length;
+    const boxer1Votes = matchVotes.filter(v => v.prediction === 'boxer1_win').length;
+    const boxer2Votes = matchVotes.filter(v => v.prediction === 'boxer2_win').length;
+    const drawVotes = matchVotes.filter(v => v.prediction === 'draw').length;
+    
+    res.json({
+      msg: '投票已更新',
+      total,
+      boxer1Votes,
+      boxer2Votes,
+      drawVotes,
+      boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
+      boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
+      drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
+      userVote: prediction,
+      userVoteId: voteItem._id
     });
   } catch (err) {
     console.error(err.message);

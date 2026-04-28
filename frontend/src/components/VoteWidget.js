@@ -7,6 +7,7 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
 
   useEffect(() => {
     if (match) {
@@ -38,7 +39,7 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
     }
 
     if (voteData?.userVote) {
-      setError('您已为此比赛投过票');
+      setError('您已为此比赛投过票，请点击"修改投票"按钮');
       return;
     }
 
@@ -68,8 +69,73 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
     }
   };
 
+  const handleUpdateVote = async (prediction) => {
+    if (!user || !voteData?.userVoteId) {
+      setError('无法修改投票');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError('');
+      
+      const res = await axios.put(`/api/votes/${voteData.userVoteId}`, {
+        prediction
+      });
+      
+      setVoteData(res.data);
+      setIsEditing(false);
+      
+      if (onVoteSubmitted) {
+        onVoteSubmitted(res.data);
+      }
+    } catch (err) {
+      console.error('修改投票失败:', err);
+      if (err.response && err.response.data) {
+        setError(err.response.data.msg || '修改投票失败');
+      } else {
+        setError('修改投票失败，请重试');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelVote = async () => {
+    if (!user || !voteData?.userVoteId) {
+      setError('无法取消投票');
+      return;
+    }
+
+    if (!window.confirm('确定要取消投票吗？')) {
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError('');
+      
+      const res = await axios.delete(`/api/votes/${voteData.userVoteId}`);
+      
+      setVoteData(res.data);
+      setIsEditing(false);
+      
+    } catch (err) {
+      console.error('取消投票失败:', err);
+      if (err.response && err.response.data) {
+        setError(err.response.data.msg || '取消投票失败');
+      } else {
+        setError('取消投票失败，请重试');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const getChartOption = () => {
     if (!voteData) return null;
+
+    const total = voteData.total || 1;
 
     return {
       tooltip: {
@@ -79,21 +145,22 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
         },
         formatter: (params) => {
           const data = params[0];
-          return `${data.name}: ${data.value} 票 (${data.percent || '0.0'}%)`;
+          const percent = ((data.value / total) * 100).toFixed(1);
+          return `${data.name}: ${data.value} 票 (${percent}%)`;
         }
       },
       grid: {
         left: '3%',
-        right: '4%',
+        right: '15%',
         bottom: '3%',
         top: '10%',
         containLabel: true
       },
       xAxis: {
         type: 'value',
-        max: 100,
+        min: 0,
         axisLabel: {
-          formatter: '{value}%',
+          formatter: '{value} 票',
           color: '#666'
         }
       },
@@ -110,17 +177,17 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
           type: 'bar',
           data: [
             {
-              value: parseFloat(voteData.drawPercentage),
+              value: voteData.drawVotes,
               itemStyle: { color: '#ffc107' },
               percent: voteData.drawPercentage
             },
             {
-              value: parseFloat(voteData.boxer2Percentage),
+              value: voteData.boxer2Votes,
               itemStyle: { color: '#007bff' },
               percent: voteData.boxer2Percentage
             },
             {
-              value: parseFloat(voteData.boxer1Percentage),
+              value: voteData.boxer1Votes,
               itemStyle: { color: '#e94560' },
               percent: voteData.boxer1Percentage
             }
@@ -129,7 +196,10 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
           label: {
             show: true,
             position: 'right',
-            formatter: '{c}%',
+            formatter: (params) => {
+              const percent = params.data?.percent || '0.0';
+              return `${params.value} 票 (${percent}%)`;
+            },
             fontWeight: 'bold',
             color: '#333'
           }
@@ -147,7 +217,97 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
   }
 
   const hasVoted = voteData?.userVote;
+  const userVoteId = voteData?.userVoteId;
   const totalVotes = voteData?.total || 0;
+
+  const renderVoteButtons = (isEditMode = false) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <button
+        className="btn btn-outline"
+        style={{ 
+          padding: '15px', 
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          borderColor: '#e94560',
+          color: '#e94560'
+        }}
+        onClick={() => isEditMode ? handleUpdateVote('boxer1_win') : handleVote('boxer1_win')}
+        disabled={submitting}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="boxer-avatar" style={{ 
+            width: 40, height: 40, borderRadius: '50%', fontSize: '1rem', flexShrink: 0
+          }}>
+            {match.boxer1?.avatar ? (
+              <img src={match.boxer1.avatar} alt={match.boxer1?.name} />
+            ) : (
+              <span>🥊</span>
+            )}
+          </div>
+          <div>
+            <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>
+              {match.boxer1?.name || '拳手1'}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#666' }}>
+              {match.boxer1?.record 
+                ? `${match.boxer1.record.wins}胜-${match.boxer1.record.losses}负-${match.boxer1.record.draws}平` 
+                : ''}
+            </div>
+          </div>
+        </div>
+      </button>
+
+      <button
+        className="btn btn-outline"
+        style={{ 
+          padding: '15px', 
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          borderColor: '#007bff',
+          color: '#007bff'
+        }}
+        onClick={() => isEditMode ? handleUpdateVote('boxer2_win') : handleVote('boxer2_win')}
+        disabled={submitting}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="boxer-avatar" style={{ 
+            width: 40, height: 40, borderRadius: '50%', fontSize: '1rem', flexShrink: 0
+          }}>
+            {match.boxer2?.avatar ? (
+              <img src={match.boxer2.avatar} alt={match.boxer2?.name} />
+            ) : (
+              <span>🥊</span>
+            )}
+          </div>
+          <div>
+            <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>
+              {match.boxer2?.name || '拳手2'}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#666' }}>
+              {match.boxer2?.record 
+                ? `${match.boxer2.record.wins}胜-${match.boxer2.record.losses}负-${match.boxer2.record.draws}平` 
+                : ''}
+            </div>
+          </div>
+        </div>
+      </button>
+
+      <button
+        className="btn btn-outline"
+        style={{ 
+          padding: '15px', 
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          borderColor: '#ffc107',
+          color: '#ffc107'
+        }}
+        onClick={() => isEditMode ? handleUpdateVote('draw') : handleVote('draw')}
+        disabled={submitting}
+      >
+        <div style={{ fontWeight: 'bold' }}>🤝 平局</div>
+      </button>
+    </div>
+  );
 
   return (
     <div className="card" style={{ marginTop: '20px' }}>
@@ -171,92 +331,7 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
       {!hasVoted ? (
         <div style={{ padding: '15px' }}>
           <h4 style={{ marginBottom: '15px', color: '#1a1a2e' }}>你预测谁会获胜？</h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button
-              className="btn btn-outline"
-              style={{ 
-                padding: '15px', 
-                justifyContent: 'flex-start',
-                textAlign: 'left',
-                borderColor: '#e94560',
-                color: '#e94560'
-              }}
-              onClick={() => handleVote('boxer1_win')}
-              disabled={submitting}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div className="boxer-avatar" style={{ 
-                  width: 40, height: 40, borderRadius: '50%', fontSize: '1rem', flexShrink: 0
-                }}>
-                  {match.boxer1?.avatar ? (
-                    <img src={match.boxer1.avatar} alt={match.boxer1?.name} />
-                  ) : (
-                    <span>🥊</span>
-                  )}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>
-                    {match.boxer1?.name || '拳手1'}
-                  </div>
-                  <div style={{ fontSize: '0.85rem', color: '#666' }}>
-                    {match.boxer1?.record 
-                      ? `${match.boxer1.record.wins}胜-${match.boxer1.record.losses}负-${match.boxer1.record.draws}平` 
-                      : ''}
-                  </div>
-                </div>
-              </div>
-            </button>
-
-            <button
-              className="btn btn-outline"
-              style={{ 
-                padding: '15px', 
-                justifyContent: 'flex-start',
-                textAlign: 'left',
-                borderColor: '#007bff',
-                color: '#007bff'
-              }}
-              onClick={() => handleVote('boxer2_win')}
-              disabled={submitting}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div className="boxer-avatar" style={{ 
-                  width: 40, height: 40, borderRadius: '50%', fontSize: '1rem', flexShrink: 0
-                }}>
-                  {match.boxer2?.avatar ? (
-                    <img src={match.boxer2.avatar} alt={match.boxer2?.name} />
-                  ) : (
-                    <span>🥊</span>
-                  )}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>
-                    {match.boxer2?.name || '拳手2'}
-                  </div>
-                  <div style={{ fontSize: '0.85rem', color: '#666' }}>
-                    {match.boxer2?.record 
-                      ? `${match.boxer2.record.wins}胜-${match.boxer2.record.losses}负-${match.boxer2.record.draws}平` 
-                      : ''}
-                  </div>
-                </div>
-              </div>
-            </button>
-
-            <button
-              className="btn btn-outline"
-              style={{ 
-                padding: '15px', 
-                justifyContent: 'flex-start',
-                textAlign: 'left',
-                borderColor: '#ffc107',
-                color: '#ffc107'
-              }}
-              onClick={() => handleVote('draw')}
-              disabled={submitting}
-            >
-              <div style={{ fontWeight: 'bold' }}>🤝 平局</div>
-            </button>
-          </div>
+          {renderVoteButtons(false)}
 
           {!user && (
             <div style={{ 
@@ -273,103 +348,158 @@ function VoteWidget({ match, user, onVoteSubmitted }) {
         </div>
       ) : (
         <div style={{ padding: '15px' }}>
-          <div style={{ 
-            marginBottom: '15px', 
-            padding: '10px', 
-            background: '#d4edda', 
-            color: '#155724',
-            borderRadius: '4px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}>
-            <span>✅</span>
-            <span>
-              您已投票：
-              <strong style={{ marginLeft: '5px' }}>
-                {voteData.userVote === 'boxer1_win' 
-                  ? match.boxer1?.name + ' 获胜' 
-                  : voteData.userVote === 'boxer2_win' 
-                    ? match.boxer2?.name + ' 获胜' 
-                    : '平局'}
-              </strong>
-            </span>
-          </div>
-
-          <div>
-            <h4 style={{ marginBottom: '10px', color: '#1a1a2e' }}>当前投票统计</h4>
-            {voteData && totalVotes > 0 ? (
-              <>
-                <ReactECharts 
-                  option={getChartOption()} 
-                  style={{ height: '200px' }} 
-                />
-                
-                <div style={{ 
-                  display: 'grid', 
-                  gridTemplateColumns: 'repeat(3, 1fr)', 
-                  gap: '10px',
-                  marginTop: '15px'
-                }}>
-                  <div style={{ 
-                    padding: '10px', 
-                    textAlign: 'center',
-                    background: '#fff5f5',
-                    borderRadius: '4px',
-                    borderLeft: '3px solid #e94560'
-                  }}>
-                    <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
-                      {match.boxer1?.name || '拳手1'}
-                    </div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#e94560' }}>
-                      {voteData.boxer1Percentage}%
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: '#888' }}>
-                      {voteData.boxer1Votes} 票
-                    </div>
-                  </div>
-                  <div style={{ 
-                    padding: '10px', 
-                    textAlign: 'center',
-                    background: '#f0f7ff',
-                    borderRadius: '4px',
-                    borderLeft: '3px solid #007bff'
-                  }}>
-                    <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
-                      {match.boxer2?.name || '拳手2'}
-                    </div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#007bff' }}>
-                      {voteData.boxer2Percentage}%
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: '#888' }}>
-                      {voteData.boxer2Votes} 票
-                    </div>
-                  </div>
-                  <div style={{ 
-                    padding: '10px', 
-                    textAlign: 'center',
-                    background: '#fffbf0',
-                    borderRadius: '4px',
-                    borderLeft: '3px solid #ffc107'
-                  }}>
-                    <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
-                      平局
-                    </div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#ffc107' }}>
-                      {voteData.drawPercentage}%
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: '#888' }}>
-                      {voteData.drawVotes} 票
-                    </div>
-                  </div>
+          {!isEditing ? (
+            <>
+              <div style={{ 
+                marginBottom: '15px', 
+                padding: '10px', 
+                background: '#d4edda', 
+                color: '#155724',
+                borderRadius: '4px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>✅</span>
+                  <span>
+                    您已投票：
+                    <strong style={{ marginLeft: '5px' }}>
+                      {voteData.userVote === 'boxer1_win' 
+                        ? match.boxer1?.name + ' 获胜' 
+                        : voteData.userVote === 'boxer2_win' 
+                          ? match.boxer2?.name + ' 获胜' 
+                          : '平局'}
+                    </strong>
+                  </span>
                 </div>
-              </>
-            ) : (
-              <div className="alert alert-info">
-                暂无投票数据，成为第一个投票的人吧！
+                {userVoteId && (
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button
+                      className="btn btn-primary btn-small"
+                      onClick={() => setIsEditing(true)}
+                      disabled={submitting}
+                      style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                    >
+                      ✏️ 修改投票
+                    </button>
+                    <button
+                      className="btn btn-danger btn-small"
+                      onClick={handleCancelVote}
+                      disabled={submitting}
+                      style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                    >
+                      🗑️ 取消投票
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+
+              <div>
+                <h4 style={{ marginBottom: '10px', color: '#1a1a2e' }}>当前投票统计</h4>
+                {voteData && totalVotes > 0 ? (
+                  <>
+                    <ReactECharts 
+                      option={getChartOption()} 
+                      style={{ height: '200px' }} 
+                    />
+                    
+                    <div style={{ 
+                      display: 'grid', 
+                      gridTemplateColumns: 'repeat(3, 1fr)', 
+                      gap: '10px',
+                      marginTop: '15px'
+                    }}>
+                      <div style={{ 
+                        padding: '10px', 
+                        textAlign: 'center',
+                        background: '#fff5f5',
+                        borderRadius: '4px',
+                        borderLeft: '3px solid #e94560'
+                      }}>
+                        <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
+                          {match.boxer1?.name || '拳手1'}
+                        </div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#e94560' }}>
+                          {voteData.boxer1Votes} 票
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: '#888' }}>
+                          {voteData.boxer1Percentage}%
+                        </div>
+                      </div>
+                      <div style={{ 
+                        padding: '10px', 
+                        textAlign: 'center',
+                        background: '#f0f7ff',
+                        borderRadius: '4px',
+                        borderLeft: '3px solid #007bff'
+                      }}>
+                        <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
+                          {match.boxer2?.name || '拳手2'}
+                        </div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#007bff' }}>
+                          {voteData.boxer2Votes} 票
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: '#888' }}>
+                          {voteData.boxer2Percentage}%
+                        </div>
+                      </div>
+                      <div style={{ 
+                        padding: '10px', 
+                        textAlign: 'center',
+                        background: '#fffbf0',
+                        borderRadius: '4px',
+                        borderLeft: '3px solid #ffc107'
+                      }}>
+                        <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '5px' }}>
+                          平局
+                        </div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#ffc107' }}>
+                          {voteData.drawVotes} 票
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: '#888' }}>
+                          {voteData.drawPercentage}%
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="alert alert-info">
+                    暂无投票数据，成为第一个投票的人吧！
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div>
+              <div style={{ 
+                marginBottom: '15px', 
+                padding: '10px', 
+                background: '#fff3cd', 
+                color: '#856404',
+                borderRadius: '4px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>✏️</span>
+                  <span>请选择新的投票结果</span>
+                </div>
+                <button
+                  className="btn btn-secondary btn-small"
+                  onClick={() => setIsEditing(false)}
+                  disabled={submitting}
+                >
+                  取消
+                </button>
+              </div>
+              
+              {renderVoteButtons(true)}
+            </div>
+          )}
         </div>
       )}
     </div>

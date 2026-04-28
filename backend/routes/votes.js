@@ -18,10 +18,12 @@ router.get('/match/:matchId', async (req, res) => {
     const drawVotes = votes.filter(v => v.prediction === 'draw').length;
     
     let userVote = null;
+    let userVoteId = null;
     if (userId) {
       const userVoteDoc = votes.find(v => v.user.toString() === userId);
       if (userVoteDoc) {
         userVote = userVoteDoc.prediction;
+        userVoteId = userVoteDoc._id;
       }
     }
     
@@ -33,7 +35,8 @@ router.get('/match/:matchId', async (req, res) => {
       boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
       boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
       drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
-      userVote
+      userVote,
+      userVoteId
     });
   } catch (err) {
     console.error(err.message);
@@ -95,7 +98,8 @@ router.post(
         boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
         boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
         drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
-        userVote: prediction
+        userVote: prediction,
+        userVoteId: vote._id
       });
     } catch (err) {
       console.error(err.message);
@@ -156,7 +160,8 @@ router.put(
         boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
         boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
         drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
-        userVote: prediction
+        userVote: prediction,
+        userVoteId: vote._id
       });
     } catch (err) {
       console.error(err.message);

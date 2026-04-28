@@ -7,11 +7,26 @@ function BoxerCompare() {
   const [boxers, setBoxers] = useState([]);
   const [selectedBoxer1, setSelectedBoxer1] = useState(null);
   const [selectedBoxer2, setSelectedBoxer2] = useState(null);
+  const [recentMatches1, setRecentMatches1] = useState([]);
+  const [recentMatches2, setRecentMatches2] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMatches, setLoadingMatches] = useState(false);
 
   useEffect(() => {
     fetchBoxers();
   }, []);
+
+  useEffect(() => {
+    if (selectedBoxer1) {
+      fetchRecentMatches(selectedBoxer1._id, 1);
+    }
+  }, [selectedBoxer1]);
+
+  useEffect(() => {
+    if (selectedBoxer2) {
+      fetchRecentMatches(selectedBoxer2._id, 2);
+    }
+  }, [selectedBoxer2]);
 
   const fetchBoxers = async () => {
     try {
@@ -21,6 +36,28 @@ function BoxerCompare() {
       console.error('获取拳手列表失败:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchRecentMatches = async (boxerId, boxerNum) => {
+    try {
+      setLoadingMatches(true);
+      const res = await axios.get(`/api/rankings/boxer/${boxerId}/recent-matches`);
+      
+      if (boxerNum === 1) {
+        setRecentMatches1(res.data);
+      } else {
+        setRecentMatches2(res.data);
+      }
+    } catch (err) {
+      console.error('获取拳手近期比赛失败:', err);
+      if (boxerNum === 1) {
+        setRecentMatches1([]);
+      } else {
+        setRecentMatches2([]);
+      }
+    } finally {
+      setLoadingMatches(false);
     }
   };
 
@@ -50,8 +87,37 @@ function BoxerCompare() {
     return ((boxer.record.wins / total) * 100).toFixed(1) + '%';
   };
 
-  const getTrendChartOption = (boxerData, boxerName) => {
-    const mockData = generateMockTrendData();
+  const convertMatchesToChartData = (matches) => {
+    if (!matches || matches.length === 0) {
+      return [0, 0, 0, 0, 0];
+    }
+
+    const recent5 = matches.slice(0, 5).reverse();
+    
+    const chartData = [];
+    for (let i = 0; i < 5; i++) {
+      if (i < recent5.length) {
+        const match = recent5[i];
+        if (match.result === 'win') {
+          chartData.push(3);
+        } else if (match.result === 'loss') {
+          chartData.push(1);
+        } else if (match.result === 'draw') {
+          chartData.push(2);
+        } else {
+          chartData.push(0);
+        }
+      } else {
+        chartData.push(0);
+      }
+    }
+    
+    return chartData;
+  };
+
+  const getTrendChartOption = (boxerData, boxerName, recentMatches) => {
+    const chartData = convertMatchesToChartData(recentMatches);
+    const labels = ['5场前', '4场前', '3场前', '2场前', '1场前'];
     
     return {
       title: {
@@ -66,7 +132,31 @@ function BoxerCompare() {
         trigger: 'axis',
         formatter: (params) => {
           const data = params[0];
-          return `${data.name}<br/>结果: ${data.value === 3 ? '胜利' : data.value === 1 ? '失败' : '平局'}`;
+          const idx = data.dataIndex;
+          const matchInfo = recentMatches && recentMatches[4 - idx];
+          
+          let resultText = '';
+          if (data.value === 3) resultText = '胜利';
+          else if (data.value === 1) resultText = '失败';
+          else if (data.value === 2) resultText = '平局';
+          else resultText = '无比赛';
+          
+          let tooltip = `${labels[idx]}<br/>结果: ${resultText}`;
+          
+          if (matchInfo) {
+            tooltip += `<br/>对手: ${matchInfo.opponent?.name || '未知'}`;
+            if (matchInfo.eventName) {
+              tooltip += `<br/>赛事: ${matchInfo.eventName}`;
+            }
+            if (matchInfo.method) {
+              tooltip += `<br/>方式: ${matchInfo.method}`;
+            }
+            if (matchInfo.round) {
+              tooltip += `<br/>第 ${matchInfo.round} 回合`;
+            }
+          }
+          
+          return tooltip;
         }
       },
       grid: {
@@ -78,7 +168,7 @@ function BoxerCompare() {
       },
       xAxis: {
         type: 'category',
-        data: ['5场前', '4场前', '3场前', '2场前', '1场前'],
+        data: labels,
         axisLabel: {
           color: '#666'
         }
@@ -97,7 +187,10 @@ function BoxerCompare() {
       },
       series: [
         {
-          data: mockData,
+          data: chartData.map((value, index) => ({
+            value: value,
+            name: labels[index]
+          })),
           type: 'line',
           smooth: true,
           symbol: 'circle',
@@ -111,7 +204,8 @@ function BoxerCompare() {
               const value = params.value;
               if (value === 3) return '#28a745';
               if (value === 1) return '#dc3545';
-              return '#ffc107';
+              if (value === 2) return '#ffc107';
+              return '#ccc';
             }
           },
           areaStyle: {
@@ -130,11 +224,6 @@ function BoxerCompare() {
         }
       ]
     };
-  };
-
-  const generateMockTrendData = () => {
-    const results = [3, 1, 3, 3, 2];
-    return results.sort(() => Math.random() - 0.5);
   };
 
   const compareAttribute = (attr1, attr2, higherIsBetter = true) => {
@@ -482,24 +571,106 @@ function BoxerCompare() {
               </div>
             </div>
 
-            <div style={{ 
-              display: 'grid', 
-              gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', 
-              gap: '20px' 
-            }}>
-              <div className="chart-card">
-                <ReactECharts 
-                  option={getTrendChartOption(selectedBoxer1, selectedBoxer1.name)} 
-                  style={{ height: '300px' }} 
-                />
+            {loadingMatches && (
+              <div style={{ padding: '20px', textAlign: 'center' }}>
+                <div className="loading">加载比赛数据中...</div>
               </div>
-              <div className="chart-card">
-                <ReactECharts 
-                  option={getTrendChartOption(selectedBoxer2, selectedBoxer2.name)} 
-                  style={{ height: '300px' }} 
-                />
+            )}
+
+            {!loadingMatches && (
+              <div style={{ 
+                display: 'grid', 
+                gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', 
+                gap: '20px' 
+              }}>
+                <div className="chart-card">
+                  <ReactECharts 
+                    option={getTrendChartOption(selectedBoxer1, selectedBoxer1.name, recentMatches1)} 
+                    style={{ height: '300px' }} 
+                  />
+                  {recentMatches1.length > 0 && (
+                    <div style={{ padding: '10px', borderTop: '1px solid #eee' }}>
+                      <h4 style={{ margin: '0 0 8px 0', fontSize: '0.95rem' }}>近期比赛详情：</h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {recentMatches1.slice(0, 5).map((match, idx) => (
+                          <div key={idx} style={{ 
+                            display: 'flex', 
+                            justifyContent: 'space-between', 
+                            alignItems: 'center',
+                            padding: '6px 10px',
+                            background: match.result === 'win' ? '#d4edda' : 
+                                        match.result === 'loss' ? '#f8d7da' : '#fff3cd',
+                            borderRadius: '4px',
+                            fontSize: '0.85rem'
+                          }}>
+                            <span>
+                              <strong>vs {match.opponent?.name || '未知'}</strong>
+                              {match.eventName && ` · ${match.eventName}`}
+                            </span>
+                            <span style={{ 
+                              fontWeight: 'bold',
+                              color: match.result === 'win' ? '#155724' : 
+                                     match.result === 'loss' ? '#721c24' : '#856404'
+                            }}>
+                              {match.result === 'win' ? '胜利' : 
+                               match.result === 'loss' ? '失败' : '平局'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {recentMatches1.length === 0 && (
+                    <div style={{ padding: '20px', textAlign: 'center', color: '#666' }}>
+                      暂无比赛记录
+                    </div>
+                  )}
+                </div>
+                <div className="chart-card">
+                  <ReactECharts 
+                    option={getTrendChartOption(selectedBoxer2, selectedBoxer2.name, recentMatches2)} 
+                    style={{ height: '300px' }} 
+                  />
+                  {recentMatches2.length > 0 && (
+                    <div style={{ padding: '10px', borderTop: '1px solid #eee' }}>
+                      <h4 style={{ margin: '0 0 8px 0', fontSize: '0.95rem' }}>近期比赛详情：</h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {recentMatches2.slice(0, 5).map((match, idx) => (
+                          <div key={idx} style={{ 
+                            display: 'flex', 
+                            justifyContent: 'space-between', 
+                            alignItems: 'center',
+                            padding: '6px 10px',
+                            background: match.result === 'win' ? '#d4edda' : 
+                                        match.result === 'loss' ? '#f8d7da' : '#fff3cd',
+                            borderRadius: '4px',
+                            fontSize: '0.85rem'
+                          }}>
+                            <span>
+                              <strong>vs {match.opponent?.name || '未知'}</strong>
+                              {match.eventName && ` · ${match.eventName}`}
+                            </span>
+                            <span style={{ 
+                              fontWeight: 'bold',
+                              color: match.result === 'win' ? '#155724' : 
+                                     match.result === 'loss' ? '#721c24' : '#856404'
+                            }}>
+                              {match.result === 'win' ? '胜利' : 
+                               match.result === 'loss' ? '失败' : '平局'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {recentMatches2.length === 0 && (
+                    <div style={{ padding: '20px', textAlign: 'center', color: '#666' }}>
+                      暂无比赛记录
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         ) : (
           <div className="alert alert-info">

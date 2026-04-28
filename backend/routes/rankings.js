@@ -145,4 +145,58 @@ router.get('/weightclasses', (req, res) => {
   res.json(weightClasses);
 });
 
+router.get('/boxer/:id/recent-matches', async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const boxer = await Boxer.findById(id);
+    if (!boxer) {
+      return res.status(404).json({ msg: '拳手不存在' });
+    }
+    
+    const boxerMatches = await Match.find({
+      $or: [{ boxer1: id }, { boxer2: id }],
+      status: 'completed'
+    })
+      .populate('boxer1', 'name avatar')
+      .populate('boxer2', 'name avatar')
+      .sort({ date: -1 })
+      .limit(5);
+    
+    const result = boxerMatches.map(match => {
+      const isBoxer1 = match.boxer1._id.toString() === id;
+      const opponent = isBoxer1 ? match.boxer2 : match.boxer1;
+      
+      let result = null;
+      let isWin = false;
+      
+      if (match.result === 'draw') {
+        result = 'draw';
+      } else if (match.result === 'boxer1_win') {
+        result = isBoxer1 ? 'win' : 'loss';
+        isWin = isBoxer1;
+      } else if (match.result === 'boxer2_win') {
+        result = isBoxer1 ? 'loss' : 'win';
+        isWin = !isBoxer1;
+      }
+      
+      return {
+        _id: match._id,
+        date: match.date,
+        eventName: match.eventName,
+        opponent: opponent ? { _id: opponent._id, name: opponent.name } : null,
+        result,
+        isWin,
+        method: match.method,
+        round: match.round
+      };
+    });
+    
+    res.json(result);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
 module.exports = router;
