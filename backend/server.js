@@ -19,11 +19,15 @@ const authRoutes = require('./routes/auth');
 const boxerRoutes = require('./routes/boxers');
 const matchRoutes = require('./routes/matches');
 const rankingRoutes = require('./routes/rankings');
+const newsRoutes = require('./routes/news');
+const voteRoutes = require('./routes/votes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/boxers', boxerRoutes);
 app.use('/api/matches', matchRoutes);
 app.use('/api/rankings', rankingRoutes);
+app.use('/api/news', newsRoutes);
+app.use('/api/votes', voteRoutes);
 
 app.get('/', (req, res) => {
   res.send('拳击信息系统API服务正在运行...');

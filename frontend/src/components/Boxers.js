@@ -56,11 +56,16 @@ function Boxers({ user }) {
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">🥊 拳手列表</h2>
-          {user && (
-            <Link to="/boxers/add" className="btn btn-primary">
-              + 添加拳手
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <Link to="/compare" className="btn btn-outline" style={{ color: '#e94560', borderColor: '#e94560' }}>
+              ⚔️ 拳手对比
             </Link>
-          )}
+            {user && (
+              <Link to="/boxers/add" className="btn btn-primary">
+                + 添加拳手
+              </Link>
+            )}
+          </div>
         </div>
 
         <div className="filter-container">

@@ -26,7 +26,9 @@ function Navbar({ user, onLogout }) {
 
         <div className={`navbar-links ${mobileMenuOpen ? 'active' : ''}`}>
           <Link to="/" className={`navbar-link ${isActive('/')}`}>首页</Link>
+          <Link to="/news" className={`navbar-link ${isActive('/news') || location.pathname.startsWith('/news/') ? 'active' : ''}`}>新闻公告</Link>
           <Link to="/boxers" className={`navbar-link ${isActive('/boxers')}`}>拳手</Link>
+          <Link to="/compare" className={`navbar-link ${isActive('/compare')}`}>对比</Link>
           <Link to="/matches" className={`navbar-link ${isActive('/matches')}`}>赛事</Link>
           <Link to="/rankings" className={`navbar-link ${isActive('/rankings')}`}>排名</Link>
           <Link to="/statistics" className={`navbar-link ${isActive('/statistics')}`}>统计</Link>

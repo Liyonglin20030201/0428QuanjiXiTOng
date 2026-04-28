@@ -8,11 +8,15 @@ import Home from './components/Home';
 import Boxers from './components/Boxers';
 import BoxerDetail from './components/BoxerDetail';
 import AddBoxer from './components/AddBoxer';
+import BoxerCompare from './components/BoxerCompare';
 import Matches from './components/Matches';
 import MatchDetail from './components/MatchDetail';
 import AddMatch from './components/AddMatch';
 import Rankings from './components/Rankings';
 import Statistics from './components/Statistics';
+import NewsList from './components/NewsList';
+import NewsDetail from './components/NewsDetail';
+import AddNews from './components/AddNews';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -70,11 +74,16 @@ function App() {
           <Route path="/boxers/:id" element={<BoxerDetail user={user} />} />
           <Route path="/boxers/add" element={user ? <AddBoxer user={user} /> : <Navigate to="/login" />} />
           <Route path="/boxers/edit/:id" element={user ? <AddBoxer user={user} isEdit={true} /> : <Navigate to="/login" />} />
+          <Route path="/compare" element={<BoxerCompare />} />
           <Route path="/matches" element={<Matches user={user} />} />
           <Route path="/matches/:id" element={<MatchDetail user={user} />} />
           <Route path="/matches/add" element={user ? <AddMatch user={user} /> : <Navigate to="/login" />} />
           <Route path="/rankings" element={<Rankings />} />
           <Route path="/statistics" element={<Statistics />} />
+          <Route path="/news" element={<NewsList user={user} />} />
+          <Route path="/news/:id" element={<NewsDetail />} />
+          <Route path="/news/add" element={user ? <AddNews user={user} /> : <Navigate to="/login" />} />
+          <Route path="/news/edit/:id" element={user ? <AddNews user={user} isEdit={true} /> : <Navigate to="/login" />} />
         </Routes>
       </div>
     </div>

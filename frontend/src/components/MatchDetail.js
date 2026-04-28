@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import VoteWidget from './VoteWidget';
 
 function MatchDetail({ user }) {
   const { id } = useParams();
@@ -269,6 +270,10 @@ function MatchDetail({ user }) {
           )}
         </div>
       </div>
+
+      {match.status === 'upcoming' && (
+        <VoteWidget match={match} user={user} />
+      )}
     </div>
   );
 }

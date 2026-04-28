@@ -4,7 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
-const { users, boxers, matches, weightClasses, generateId } = require('./data/inMemoryDB');
+const { users, boxers, matches, news, votes, weightClasses, newsCategories, generateId } = require('./data/inMemoryDB');
 
 const app = express();
 const JWT_SECRET = 'boxing-jwt-secret-key-2024';
@@ -18,7 +18,8 @@ const storage = multer.diskStorage({
     cb(null, 'uploads/');
   },
   filename: function(req, file, cb) {
-    cb(null, 'boxer_' + Date.now() + path.extname(file.originalname));
+    const prefix = file.fieldname === 'coverImage' ? 'news_' : 'boxer_';
+    cb(null, prefix + Date.now() + path.extname(file.originalname));
   }
 });
 
@@ -26,7 +27,7 @@ const upload = multer({
   storage: storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: function(req, file, cb) {
-    const filetypes = /jpeg|jpg|png|gif/;
+    const filetypes = /jpeg|jpg|png|gif|webp/;
     const mimetype = filetypes.test(file.mimetype);
     const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
     
@@ -520,6 +521,411 @@ app.get('/api/rankings/stats/methods', (req, res) => {
 
 app.get('/api/rankings/weightclasses', (req, res) => {
   res.json(weightClasses);
+});
+
+app.get('/api/news', (req, res) => {
+  try {
+    const { category, isPublished, limit = 10, page = 1 } = req.query;
+    let result = [...news];
+    
+    if (category) {
+      result = result.filter(n => n.category === category);
+    }
+    
+    if (isPublished !== undefined) {
+      result = result.filter(n => n.isPublished === (isPublished === 'true'));
+    }
+    
+    const limitNum = parseInt(limit);
+    const pageNum = parseInt(page);
+    const skip = (pageNum - 1) * limitNum;
+    
+    result.sort((a, b) => {
+      if (a.isPinned !== b.isPinned) {
+        return a.isPinned ? -1 : 1;
+      }
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+    
+    const paginatedNews = result.slice(skip, skip + limitNum);
+    
+    const enrichedNews = paginatedNews.map(item => {
+      const author = users.find(u => u._id === item.author);
+      const matchItem = item.match ? matches.find(m => m._id === item.match) : null;
+      
+      let enrichedMatch = null;
+      if (matchItem) {
+        const b1 = boxers.find(b => b._id === matchItem.boxer1);
+        const b2 = boxers.find(b => b._id === matchItem.boxer2);
+        enrichedMatch = {
+          ...matchItem,
+          boxer1: b1,
+          boxer2: b2
+        };
+      }
+      
+      return {
+        ...item,
+        author: author ? { _id: author._id, username: author.username } : null,
+        match: enrichedMatch
+      };
+    });
+    
+    res.json({
+      news: enrichedNews,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total: result.length,
+        pages: Math.ceil(result.length / limitNum)
+      }
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.get('/api/news/latest', (req, res) => {
+  try {
+    const { limit = 5 } = req.query;
+    
+    let result = news.filter(n => n.isPublished);
+    
+    result.sort((a, b) => {
+      if (a.isPinned !== b.isPinned) {
+        return a.isPinned ? -1 : 1;
+      }
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+    
+    const latestNews = result.slice(0, parseInt(limit)).map(item => {
+      const author = users.find(u => u._id === item.author);
+      return {
+        ...item,
+        author: author ? { _id: author._id, username: author.username } : null
+      };
+    });
+    
+    res.json(latestNews);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.get('/api/news/:id', (req, res) => {
+  try {
+    const newsIndex = news.findIndex(n => n._id === req.params.id);
+    
+    if (newsIndex === -1) {
+      return res.status(404).json({ msg: '新闻不存在' });
+    }
+    
+    news[newsIndex].viewCount += 1;
+    
+    const newsItem = news[newsIndex];
+    const author = users.find(u => u._id === newsItem.author);
+    const matchItem = newsItem.match ? matches.find(m => m._id === newsItem.match) : null;
+    
+    let enrichedMatch = null;
+    if (matchItem) {
+      const b1 = boxers.find(b => b._id === matchItem.boxer1);
+      const b2 = boxers.find(b => b._id === matchItem.boxer2);
+      enrichedMatch = {
+        ...matchItem,
+        boxer1: b1,
+        boxer2: b2
+      };
+    }
+    
+    res.json({
+      ...newsItem,
+      author: author ? { _id: author._id, username: author.username } : null,
+      match: enrichedMatch
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.post('/api/news', authMiddleware, upload.single('coverImage'), (req, res) => {
+  const { title, content, summary, category, isPinned, isPublished, match, tags } = req.body;
+  
+  if (!title || !content) {
+    return res.status(400).json({ errors: [{ msg: '标题和内容不能为空' }] });
+  }
+  
+  try {
+    const newNews = {
+      _id: generateId(),
+      title,
+      content,
+      summary: summary || (content.length > 200 ? content.substring(0, 200) + '...' : content),
+      category: category || 'announcement',
+      author: req.user.id,
+      isPinned: isPinned === 'true',
+      isPublished: isPublished !== undefined ? isPublished === 'true' : true,
+      viewCount: 0,
+      match: match || null,
+      tags: tags ? tags.split(',').map(t => t.trim()) : [],
+      coverImage: req.file ? `/uploads/${req.file.filename}` : '',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    
+    news.push(newNews);
+    
+    const author = users.find(u => u._id === req.user.id);
+    res.json({
+      ...newNews,
+      author: author ? { _id: author._id, username: author.username } : null
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.put('/api/news/:id', authMiddleware, upload.single('coverImage'), (req, res) => {
+  const { title, content, summary, category, isPinned, isPublished, match, tags } = req.body;
+  
+  try {
+    const newsIndex = news.findIndex(n => n._id === req.params.id);
+    
+    if (newsIndex === -1) {
+      return res.status(404).json({ msg: '新闻不存在' });
+    }
+    
+    const newsItem = news[newsIndex];
+    
+    if (newsItem.author !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ msg: '无权限编辑此新闻' });
+    }
+    
+    if (title) newsItem.title = title;
+    if (content) {
+      newsItem.content = content;
+      newsItem.summary = summary || (content.length > 200 ? content.substring(0, 200) + '...' : content);
+    }
+    if (summary) newsItem.summary = summary;
+    if (category) newsItem.category = category;
+    if (isPinned !== undefined) newsItem.isPinned = isPinned === 'true';
+    if (isPublished !== undefined) newsItem.isPublished = isPublished === 'true';
+    if (match) newsItem.match = match;
+    if (tags) newsItem.tags = tags.split(',').map(t => t.trim());
+    if (req.file) newsItem.coverImage = `/uploads/${req.file.filename}`;
+    newsItem.updatedAt = new Date();
+    
+    const author = users.find(u => u._id === newsItem.author);
+    res.json({
+      ...newsItem,
+      author: author ? { _id: author._id, username: author.username } : null
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.delete('/api/news/:id', authMiddleware, (req, res) => {
+  try {
+    const newsIndex = news.findIndex(n => n._id === req.params.id);
+    
+    if (newsIndex === -1) {
+      return res.status(404).json({ msg: '新闻不存在' });
+    }
+    
+    const newsItem = news[newsIndex];
+    
+    if (newsItem.author !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ msg: '无权限删除此新闻' });
+    }
+    
+    news.splice(newsIndex, 1);
+    res.json({ msg: '新闻已删除' });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.get('/api/news/categories', (req, res) => {
+  res.json(newsCategories);
+});
+
+app.get('/api/votes/match/:matchId', (req, res) => {
+  try {
+    const { matchId } = req.params;
+    const { userId } = req.query;
+    
+    const matchVotes = votes.filter(v => v.match === matchId);
+    
+    const total = matchVotes.length;
+    const boxer1Votes = matchVotes.filter(v => v.prediction === 'boxer1_win').length;
+    const boxer2Votes = matchVotes.filter(v => v.prediction === 'boxer2_win').length;
+    const drawVotes = matchVotes.filter(v => v.prediction === 'draw').length;
+    
+    let userVote = null;
+    if (userId) {
+      const userVoteDoc = matchVotes.find(v => v.user === userId);
+      if (userVoteDoc) {
+        userVote = userVoteDoc.prediction;
+      }
+    }
+    
+    res.json({
+      total,
+      boxer1Votes,
+      boxer2Votes,
+      drawVotes,
+      boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
+      boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
+      drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
+      userVote
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.post('/api/votes', authMiddleware, (req, res) => {
+  const { match: matchId, prediction } = req.body;
+  const userId = req.user.id;
+  
+  if (!matchId || !prediction) {
+    return res.status(400).json({ errors: [{ msg: '比赛ID和预测结果不能为空' }] });
+  }
+  
+  if (!['boxer1_win', 'boxer2_win', 'draw'].includes(prediction)) {
+    return res.status(400).json({ errors: [{ msg: '无效的预测结果' }] });
+  }
+  
+  try {
+    const matchItem = matches.find(m => m._id === matchId);
+    if (!matchItem) {
+      return res.status(404).json({ msg: '比赛不存在' });
+    }
+    
+    if (matchItem.status === 'completed') {
+      return res.status(400).json({ msg: '比赛已结束，无法投票' });
+    }
+    
+    const existingVote = votes.find(v => v.match === matchId && v.user === userId);
+    if (existingVote) {
+      return res.status(400).json({ msg: '您已为此比赛投过票' });
+    }
+    
+    const newVote = {
+      _id: generateId(),
+      match: matchId,
+      user: userId,
+      prediction,
+      createdAt: new Date()
+    };
+    
+    votes.push(newVote);
+    
+    const matchVotes = votes.filter(v => v.match === matchId);
+    const total = matchVotes.length;
+    const boxer1Votes = matchVotes.filter(v => v.prediction === 'boxer1_win').length;
+    const boxer2Votes = matchVotes.filter(v => v.prediction === 'boxer2_win').length;
+    const drawVotes = matchVotes.filter(v => v.prediction === 'draw').length;
+    
+    res.json({
+      msg: '投票成功',
+      total,
+      boxer1Votes,
+      boxer2Votes,
+      drawVotes,
+      boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
+      boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
+      drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
+      userVote: prediction
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.delete('/api/votes/:id', authMiddleware, (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user.id;
+    
+    const voteIndex = votes.findIndex(v => v._id === id);
+    if (voteIndex === -1) {
+      return res.status(404).json({ msg: '投票不存在' });
+    }
+    
+    const voteItem = votes[voteIndex];
+    
+    if (voteItem.user !== userId && req.user.role !== 'admin') {
+      return res.status(403).json({ msg: '无权限取消此投票' });
+    }
+    
+    const matchId = voteItem.match;
+    votes.splice(voteIndex, 1);
+    
+    const matchVotes = votes.filter(v => v.match === matchId);
+    const total = matchVotes.length;
+    const boxer1Votes = matchVotes.filter(v => v.prediction === 'boxer1_win').length;
+    const boxer2Votes = matchVotes.filter(v => v.prediction === 'boxer2_win').length;
+    const drawVotes = matchVotes.filter(v => v.prediction === 'draw').length;
+    
+    res.json({
+      msg: '投票已取消',
+      total,
+      boxer1Votes,
+      boxer2Votes,
+      drawVotes,
+      boxer1Percentage: total > 0 ? ((boxer1Votes / total) * 100).toFixed(1) : '0.0',
+      boxer2Percentage: total > 0 ? ((boxer2Votes / total) * 100).toFixed(1) : '0.0',
+      drawPercentage: total > 0 ? ((drawVotes / total) * 100).toFixed(1) : '0.0',
+      userVote: null
+    });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
+});
+
+app.get('/api/votes/user/:userId', authMiddleware, (req, res) => {
+  try {
+    const { userId } = req.params;
+    
+    if (userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ msg: '无权限查看此用户的投票记录' });
+    }
+    
+    const userVotes = votes.filter(v => v.user === userId).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    
+    const enrichedVotes = userVotes.map(vote => {
+      const matchItem = matches.find(m => m._id === vote.match);
+      let enrichedMatch = null;
+      if (matchItem) {
+        const b1 = boxers.find(b => b._id === matchItem.boxer1);
+        const b2 = boxers.find(b => b._id === matchItem.boxer2);
+        enrichedMatch = {
+          ...matchItem,
+          boxer1: b1,
+          boxer2: b2
+        };
+      }
+      return {
+        ...vote,
+        match: enrichedMatch
+      };
+    });
+    
+    res.json(enrichedVotes);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('服务器错误');
+  }
 });
 
 const PORT = process.env.PORT || 5000;

@@ -11,15 +11,17 @@ function Home({ user }) {
   });
   const [topBoxers, setTopBoxers] = useState([]);
   const [upcomingMatches, setUpcomingMatches] = useState([]);
+  const [latestNews, setLatestNews] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [boxersRes, matchesRes, rankingsRes] = await Promise.all([
+        const [boxersRes, matchesRes, rankingsRes, newsRes] = await Promise.all([
           axios.get('/api/boxers'),
           axios.get('/api/matches'),
-          axios.get('/api/rankings?limit=6')
+          axios.get('/api/rankings?limit=6'),
+          axios.get('/api/news/latest')
         ]);
 
         const completed = matchesRes.data.filter(m => m.status === 'completed').length;
@@ -33,6 +35,7 @@ function Home({ user }) {
         });
 
         setTopBoxers(rankingsRes.data);
+        setLatestNews(newsRes.data);
 
         const nextMatches = matchesRes.data
           .filter(m => m.status === 'upcoming')
@@ -56,6 +59,26 @@ function Home({ user }) {
       month: 'long',
       day: 'numeric'
     });
+  };
+
+  const getCategoryText = (category) => {
+    const categories = {
+      announcement: '公告',
+      preview: '赛事预告',
+      report: '战报',
+      interview: '专访'
+    };
+    return categories[category] || category;
+  };
+
+  const getCategoryBadgeClass = (category) => {
+    const classes = {
+      announcement: 'badge-danger',
+      preview: 'badge-info',
+      report: 'badge-success',
+      interview: 'badge-warning'
+    };
+    return classes[category] || 'badge-secondary';
   };
 
   if (loading) {
@@ -225,6 +248,118 @@ function Home({ user }) {
                 </div>
               </Link>
             ))}
+          </div>
+        </div>
+      )}
+
+      {latestNews.length > 0 && (
+        <div className="featured-section">
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">📰 最新新闻公告</h2>
+              <Link to="/news" className="btn btn-primary btn-small">
+                查看全部
+              </Link>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', padding: '15px 0' }}>
+              {latestNews.map((news) => (
+                <Link
+                  key={news._id}
+                  to={`/news/${news._id}`}
+                  style={{ textDecoration: 'none', color: 'inherit' }}
+                >
+                  <div style={{
+                    display: 'flex',
+                    gap: '15px',
+                    padding: '15px',
+                    borderRadius: '8px',
+                    transition: 'all 0.3s ease',
+                    border: '1px solid #e9ecef'
+                  }}
+                  className="match-card"
+                  >
+                    {news.coverImage ? (
+                      <div style={{
+                        width: '150px',
+                        height: '100px',
+                        borderRadius: '4px',
+                        overflow: 'hidden',
+                        flexShrink: 0
+                      }}>
+                        <img 
+                          src={news.coverImage} 
+                          alt={news.title}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover'
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div style={{
+                        width: '150px',
+                        height: '100px',
+                        borderRadius: '4px',
+                        background: 'linear-gradient(135deg, #e94560 0%, #ff6b6b 100%)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        fontSize: '2rem'
+                      }}>
+                        📰
+                      </div>
+                    )}
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', alignItems: 'center' }}>
+                        {news.isPinned && (
+                          <span className="badge badge-danger">置顶</span>
+                        )}
+                        <span className={`badge ${getCategoryBadgeClass(news.category)}`}>
+                          {getCategoryText(news.category)}
+                        </span>
+                      </div>
+                      <h3 style={{
+                        margin: '0 0 8px 0',
+                        fontSize: '1.1rem',
+                        color: '#1a1a2e',
+                        fontWeight: '600',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 1,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden'
+                      }}>
+                        {news.title}
+                      </h3>
+                      <div style={{
+                        fontSize: '0.9rem',
+                        color: '#666',
+                        marginBottom: '8px',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden'
+                      }}
+                      dangerouslySetInnerHTML={{
+                        __html: news.content?.replace(/<[^>]*>/g, '').substring(0, 100) || ''
+                      }}
+                      />
+                      <div style={{
+                        fontSize: '0.8rem',
+                        color: '#888',
+                        display: 'flex',
+                        gap: '15px'
+                      }}>
+                        <span>📅 {formatDate(news.createdAt)}</span>
+                        {news.author?.name && <span>👤 {news.author.name}</span>}
+                        <span>👁️ {news.viewCount || 0} 阅读</span>
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       )}
